@@ -15,6 +15,7 @@ import { createWorld, stepWorld, EVENT } from './world.js';
 import { ACTION, createInput } from './input.js';
 import { createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 import { createSound } from './audio.js';
+import { rankFor } from './ranks.js';
 import { stageShot } from './shots.js';
 
 const MAX_FRAME = 0.25;
@@ -73,6 +74,7 @@ function shotSummary(name) {
     trapped: world.trapped,
     omen: world.omens.omen.name,
     omenDone: world.omens.done,
+    rank: rankFor(world.score, world.day).current.title,
     gameOver: world.gameOver,
   };
 }

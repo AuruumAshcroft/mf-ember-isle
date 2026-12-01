@@ -13,6 +13,7 @@
 import { WORLD, DAY, PLAYER, RECIPES, FIRE, TORCH, FEEL, PALETTE } from './config.js';
 import { lightLevel, fogLevel, fireAt, nearestThreat } from './world.js';
 import { omenDef, omenObjectiveText, omenProgress } from './omens.js';
+import { rankBadgeText } from './ranks.js';
 
 export const SCREEN_TITLE = 0;
 export const SCREEN_PLAY = 1;
@@ -886,6 +887,8 @@ export function createRenderer(canvas) {
     g.font = `13px ${FONT}`;
     g.fillStyle = PALETTE.textDim;
     g.fillText(state.kills + ' banished · ' + state.built + ' built · ' + state.gathered + ' gathered · ' + state.trapped + ' trapped', view.w - 18, 48);
+    g.fillStyle = '#ffe9a8';
+    g.fillText(rankBadgeText(state), view.w - 18, 68);
     if (state.weather.raining) {
       g.textAlign = 'left';
       g.font = '16px sans-serif';

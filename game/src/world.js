@@ -15,6 +15,7 @@
 import { WORLD, DAY, PLAYER, GATHER, RECIPES, FIRE, TORCH, TRAP, CREATURE, WEATHER, SCORE, FEEL } from './config.js';
 import { createRandom } from './random.js';
 import { checkOmenObjective, createOmens, omenCreaturePace, omenFireDrain, omenGatherPace, omenHerbBonus, omenYieldBonus, rollDawnOmen } from './omens.js';
+import { checkRankUp } from './ranks.js';
 
 export const EVENT = {
   HURT: 1,
@@ -120,6 +121,7 @@ export function createWorld(rng, seed) {
     gathered: 0,
     trapped: 0,
     score: 0,
+    rankSeen: 0,
     shake: 0,
     nightWaveSpawned: false,
     omens: createOmens(seed),
@@ -734,6 +736,7 @@ export function stepWorld(state, dt, ctrl, sound) {
     spawnFloater(state, p.x, p.y - 40, 'OMEN FULFILLED  +25', '#ffd75e');
     if (sound) sound.craft();
   }
+  checkRankUp(state, sound);
 
   if (p.health <= 0) {
     p.health = 0;
