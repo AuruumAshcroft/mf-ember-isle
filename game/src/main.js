@@ -71,6 +71,8 @@ function shotSummary(name) {
     kills: world.kills,
     gathered: world.gathered,
     trapped: world.trapped,
+    omen: world.omens.omen.name,
+    omenDone: world.omens.done,
     gameOver: world.gameOver,
   };
 }

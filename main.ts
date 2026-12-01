@@ -1,73 +1,86 @@
 // EMBER ISLE — the hand-in program (Node 22, standard library only).
-// The game is this directory's game/ folder: plain static files a desktop
-// browser loads offline (index.html plus its ES modules, no library, no
-// network request). This program copies game/ and screenshots/ beside this
-// file to /output and writes /output/dossier.json, the summary the judge
-// reads, with the vendored make.fun library.
+// The playable game lives in game/ beside this file: plain static files a
+// desktop browser loads offline (index.html and its ES modules, no library,
+// no network request). Running this file copies game/ and screenshots/ into
+// the output directory and writes dossier.json there, the summary the judge
+// reads, built with the vendored make.fun library.
 //
-// Run it locally before submitting:
+// Try it locally first:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { join } from 'node:path';
 import { buildDossier, DossierError } from './vendor/makefun-game.ts';
 import type { DossierCaps } from './vendor/makefun-game.ts';
 
-// How many plain files a tree holds, recursively — the summary below counts
-// the game and its screenshots the way the gate will.
-function countFiles(dir: string): number {
-  let total = 0;
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) total += countFiles(path);
-    else if (entry.isFile()) total += 1;
+// Walk a tree and count the plain files inside it, folders included — the
+// summary printed at the end counts the game and its screenshots the way
+// the gate will.
+function tallyFiles(dir: string): number {
+  let found = 0;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const child = path.join(dir, entry.name);
+    if (entry.isDirectory()) found += tallyFiles(child);
+    else if (entry.isFile()) found += 1;
   }
-  return total;
+  return found;
 }
 
-function sha256Hex(path: string): string {
-  return createHash('sha256').update(readFileSync(path)).digest('hex');
+function fileSha256(file: string): string {
+  return createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 }
 
-const here = fileURLToPath(new URL('.', import.meta.url));
-const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
-
-// The gate's caps for this bounty: four screenshots at most, a quarter
-// megabyte each; the game tree under 993 entries and 48 MiB; the dossier
-// text itself capped at 160 KiB.
-const caps: DossierCaps = {
-  text_max_bytes: 163840,
-  screenshots: { max: 4, max_bytes: 262144 },
-  game_max_files: 993,
-  game_max_bytes: 50331648,
-  game_path_max_bytes: 1000,
-};
-
-mkdirSync(out, { recursive: true });
-if (!existsSync(join(here, 'game', 'index.html'))) {
-  console.error('main.ts: game/index.html is missing — the entry has no page to open.');
+function abort(message: string): never {
+  console.error(message);
   process.exitCode = 1;
   process.exit(1);
 }
-cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
-mkdirSync(join(out, 'screenshots'), { recursive: true });
-if (existsSync(join(here, 'screenshots'))) {
-  cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
+
+const root = fileURLToPath(new URL('.', import.meta.url));
+const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+
+// The gate's caps for this bounty: the dossier text itself capped at
+// 160 KiB; the game tree under 993 entries and 48 MiB with paths under
+// 1000 bytes; at most four screenshots, a quarter megabyte each.
+const caps: DossierCaps = {
+  text_max_bytes: 163840,
+  game_max_files: 993,
+  game_max_bytes: 50331648,
+  game_path_max_bytes: 1000,
+  screenshots: { max: 4, max_bytes: 262144 },
+};
+
+function copyGameTree(): void {
+  fs.cpSync(path.join(root, 'game'), path.join(outDir, 'game'), { recursive: true });
 }
 
+function copyScreenshots(): void {
+  const from = path.join(root, 'screenshots');
+  const to = path.join(outDir, 'screenshots');
+  fs.mkdirSync(to, { recursive: true });
+  if (fs.existsSync(from)) fs.cpSync(from, to, { recursive: true });
+}
+
+fs.mkdirSync(outDir, { recursive: true });
+if (!fs.existsSync(path.join(root, 'game', 'index.html'))) {
+  abort('main.ts: game/index.html is missing — the entry has no page to open.');
+}
+copyGameTree();
+copyScreenshots();
+
 try {
-  const dossierPath = join(out, 'dossier.json');
-  writeFileSync(dossierPath, buildDossier(out, caps));
-  const shots = existsSync(join(out, 'screenshots')) ? countFiles(join(out, 'screenshots')) : 0;
-  console.log(
-    `dossier written: ${countFiles(join(out, 'game'))} game files, ${shots} screenshots, ` +
-    `${statSync(dossierPath).size} bytes, sha256 ${sha256Hex(dossierPath)}`,
-  );
+  const dossierFile = path.join(outDir, 'dossier.json');
+  fs.writeFileSync(dossierFile, buildDossier(outDir, caps));
+  const gameCount = tallyFiles(path.join(outDir, 'game'));
+  const shotDir = path.join(outDir, 'screenshots');
+  const shotCount = fs.existsSync(shotDir) ? tallyFiles(shotDir) : 0;
+  const size = fs.statSync(dossierFile).size;
+  console.log(`dossier written: ${gameCount} game files, ${shotCount} screenshots, ${size} bytes, sha256 ${fileSha256(dossierFile)}`);
 } catch (err) {
   if (!(err instanceof DossierError)) throw err;
-  console.error('main.ts: no dossier.json written: ' + err.message);
+  console.error(`main.ts: no dossier.json written: ${err.message}`);
   console.error('Fix the entry (usually a file over a cap, or a missing game/index.html) and run again.');
   process.exitCode = 1;
 }

@@ -12,6 +12,7 @@
 
 import { WORLD, DAY, PLAYER, RECIPES, FIRE, TORCH, FEEL, PALETTE } from './config.js';
 import { lightLevel, fogLevel, fireAt, nearestThreat } from './world.js';
+import { omenDef, omenObjectiveText, omenProgress } from './omens.js';
 
 export const SCREEN_TITLE = 0;
 export const SCREEN_PLAY = 1;
@@ -499,28 +500,31 @@ export function createRenderer(canvas) {
     }
   }
 
-  function drawStatusBar(t, x, y, w, h, frac, fill, label, icon) {
-    t.fillStyle = 'rgba(0,0,0,0.45)';
-    roundRectPath(t, x, y, w, h, h / 2);
-    t.fill();
-    if (frac > 0) {
-      t.fillStyle = fill;
-      roundRectPath(t, x + 2, y + 2, Math.max(6, (w - 4) * frac), h - 4, (h - 4) / 2);
-      t.fill();
+  function paintMeter(g, box) {
+    const inset = 2;
+    const ratio = Math.max(0, Math.min(1, box.ratio));
+    const fillW = Math.max(6, (box.w - inset * 2) * ratio);
+    g.fillStyle = 'rgba(0, 0, 0, 0.45)';
+    roundRectPath(g, box.x, box.y, box.w, box.h, box.h / 2);
+    g.fill();
+    if (ratio > 0) {
+      g.fillStyle = box.fill;
+      roundRectPath(g, box.x + inset, box.y + inset, fillW, box.h - inset * 2, (box.h - inset * 2) / 2);
+      g.fill();
     }
-    t.strokeStyle = 'rgba(255,255,255,0.35)';
-    t.lineWidth = 1;
-    roundRectPath(t, x, y, w, h, h / 2);
-    t.stroke();
-    t.fillStyle = PALETTE.text;
-    t.font = `bold 13px ${FONT}`;
-    t.textAlign = 'left';
-    t.textBaseline = 'middle';
-    t.fillText(icon, x + 8, y + h / 2 + 0.5);
-    t.fillText(label, x + 30, y + h / 2 + 0.5);
+    g.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+    g.lineWidth = 1;
+    roundRectPath(g, box.x, box.y, box.w, box.h, box.h / 2);
+    g.stroke();
+    g.fillStyle = PALETTE.text;
+    g.font = `bold 13px ${FONT}`;
+    g.textAlign = 'left';
+    g.textBaseline = 'middle';
+    g.fillText(box.icon, box.x + 8, box.y + box.h / 2 + 0.5);
+    g.fillText(box.label, box.x + 30, box.y + box.h / 2 + 0.5);
   }
 
-  function dayPhaseName(clock) {
+  function phaseLabel(clock) {
     if (clock < 0.08) return 'DAWN';
     if (clock < DAY.duskStart) return 'DAY';
     if (clock < DAY.nightStart) return 'DUSK';
@@ -528,112 +532,125 @@ export function createRenderer(canvas) {
     return 'DAWN';
   }
 
-  function drawDayDial(t, x, y, clock, day) {
+  function paintDayDial(g, cx, cy, clock, day) {
     // A small dial: the sun travels the top by day, the moon by night,
     // with the phase of the day named underneath the day count.
-    t.fillStyle = PALETTE.hudPanel;
-    roundRectPath(t, x - 34, y - 24, 150, 48, 10);
-    t.fill();
-    t.strokeStyle = PALETTE.hudEdge;
-    t.lineWidth = 1;
-    roundRectPath(t, x - 34, y - 24, 150, 48, 10);
-    t.stroke();
-    t.strokeStyle = 'rgba(255,243,214,0.5)';
-    t.beginPath();
-    t.arc(x, y + 6, 17, Math.PI, 0);
-    t.stroke();
-    const a = Math.PI + clock * Math.PI;
-    const cx = x + Math.cos(a) * 17;
-    const cy = y + 6 - Math.sin(a) * 17;
-    const night = clock >= DAY.nightStart && clock < DAY.dawnStart;
-    if (night) {
-      t.fillStyle = '#e8e4d0';
-      ellipse(t, cx, cy, 7, 7);
-      t.fill();
-      t.fillStyle = PALETTE.hudPanel;
-      ellipse(t, cx + 3, cy - 2, 6, 6);
-      t.fill();
+    const panelX = cx - 34;
+    const panelY = cy - 24;
+    const panelW = 150;
+    const panelH = 48;
+    const orbR = 17;
+    const orbX = cx;
+    const orbY = cy + 6;
+    g.fillStyle = PALETTE.hudPanel;
+    roundRectPath(g, panelX, panelY, panelW, panelH, 10);
+    g.fill();
+    g.strokeStyle = PALETTE.hudEdge;
+    g.lineWidth = 1;
+    roundRectPath(g, panelX, panelY, panelW, panelH, 10);
+    g.stroke();
+    g.strokeStyle = 'rgba(255, 243, 214, 0.5)';
+    g.beginPath();
+    g.arc(orbX, orbY, orbR, Math.PI, 0);
+    g.stroke();
+    const ang = Math.PI + clock * Math.PI;
+    const ox = orbX + Math.cos(ang) * orbR;
+    const oy = orbY - Math.sin(ang) * orbR;
+    const isNight = clock >= DAY.nightStart && clock < DAY.dawnStart;
+    if (isNight) {
+      g.fillStyle = '#e8e4d0';
+      ellipse(g, ox, oy, 7, 7);
+      g.fill();
+      g.fillStyle = PALETTE.hudPanel;
+      ellipse(g, ox + 3, oy - 2, 6, 6);
+      g.fill();
     } else {
-      t.fillStyle = '#ffd75e';
-      ellipse(t, cx, cy, 7, 7);
-      t.fill();
-      t.strokeStyle = '#ffd75e';
-      t.lineWidth = 2;
+      g.fillStyle = '#ffd75e';
+      ellipse(g, ox, oy, 7, 7);
+      g.fill();
+      g.strokeStyle = '#ffd75e';
+      g.lineWidth = 2;
       for (let k = 0; k < 6; k += 1) {
         const ra = (k / 6) * Math.PI * 2;
-        t.beginPath();
-        t.moveTo(cx + Math.cos(ra) * 9, cy + Math.sin(ra) * 9);
-        t.lineTo(cx + Math.cos(ra) * 12, cy + Math.sin(ra) * 12);
-        t.stroke();
+        g.beginPath();
+        g.moveTo(ox + Math.cos(ra) * 9, oy + Math.sin(ra) * 9);
+        g.lineTo(ox + Math.cos(ra) * 12, oy + Math.sin(ra) * 12);
+        g.stroke();
       }
     }
-    t.fillStyle = PALETTE.text;
-    t.font = `bold 15px ${FONT}`;
-    t.textAlign = 'left';
-    t.textBaseline = 'alphabetic';
-    t.fillText(`DAY ${day}`, x + 30, y + 7);
-    t.fillStyle = PALETTE.textDim;
-    t.font = `bold 10px ${FONT}`;
-    t.fillText(dayPhaseName(clock), x + 30, y + 20);
+    g.fillStyle = PALETTE.text;
+    g.font = `bold 15px ${FONT}`;
+    g.textAlign = 'left';
+    g.textBaseline = 'alphabetic';
+    g.fillText('DAY ' + day, cx + 30, cy + 7);
+    g.fillStyle = PALETTE.textDim;
+    g.font = `bold 10px ${FONT}`;
+    g.fillText(phaseLabel(clock), cx + 30, cy + 20);
   }
 
-  function drawInventoryBar(t, state, w, h) {
+  function paintSatchel(g, state, w, h) {
     const p = state.player;
-    const items = [
-      { icon: '🪵', label: 'WOOD', count: p.wood },
-      { icon: '🪨', label: 'STONE', count: p.stone },
-      { icon: '🫐', label: 'BERRY', count: p.berries, key: '4 eat' },
-      { icon: '🌼', label: 'HERB', count: p.herbs, key: '4 heal' },
+    const slots = [
+      { icon: '🪵', name: 'WOOD', n: p.wood },
+      { icon: '🪨', name: 'STONE', n: p.stone },
+      { icon: '🫐', name: 'BERRY', n: p.berries },
+      { icon: '🌼', name: 'HERB', n: p.herbs },
     ];
-    const bw = 92;
-    const bh = 54;
+    const slotW = 92;
+    const slotH = 54;
     const gap = 10;
-    const total = items.length * bw + (items.length - 1) * gap;
-    let x = (w - total) / 2;
-    const y = h - bh - 14;
-    t.font = `bold 13px ${FONT}`;
-    for (const item of items) {
-      t.fillStyle = PALETTE.hudPanel;
-      roundRectPath(t, x, y, bw, bh, 10);
-      t.fill();
-      t.strokeStyle = PALETTE.hudEdge;
-      t.lineWidth = 1;
-      roundRectPath(t, x, y, bw, bh, 10);
-      t.stroke();
-      t.textAlign = 'center';
-      t.font = '20px sans-serif';
-      t.fillText(item.icon, x + bw / 2, y + 22);
-      t.fillStyle = PALETTE.text;
-      t.font = `bold 14px ${FONT}`;
-      t.fillText(`${item.label} ×${item.count}`, x + bw / 2, y + 42);
-      x += bw + gap;
+    const rowW = slots.length * slotW + (slots.length - 1) * gap;
+    const rowX = (w - rowW) / 2;
+    const rowY = h - slotH - 14;
+    g.textBaseline = 'alphabetic';
+    for (let i = 0; i < slots.length; i += 1) {
+      const slot = slots[i];
+      const sx = rowX + i * (slotW + gap);
+      g.fillStyle = PALETTE.hudPanel;
+      roundRectPath(g, sx, rowY, slotW, slotH, 10);
+      g.fill();
+      g.strokeStyle = PALETTE.hudEdge;
+      g.lineWidth = 1;
+      roundRectPath(g, sx, rowY, slotW, slotH, 10);
+      g.stroke();
+      g.textAlign = 'center';
+      g.font = '20px sans-serif';
+      g.fillText(slot.icon, sx + slotW / 2, rowY + 22);
+      g.fillStyle = PALETTE.text;
+      g.font = `bold 14px ${FONT}`;
+      g.fillText(slot.name + ' ×' + slot.n, sx + slotW / 2, rowY + 42);
     }
-    // Craft recipes beside the inventory: each chip lights up when its
-    // cost is in the satchel, so the next build is always visible.
-    const recipes = [
-      { key: '1', r: RECIPES.campfire, afford: p.wood >= 5 && p.stone >= 3 },
-      { key: '2', r: RECIPES.fence, afford: p.wood >= 3 },
-      { key: '3', r: RECIPES.spear, afford: p.wood >= 2 && p.stone >= 1 && !p.hasSpear },
-      { key: '5', r: RECIPES.torch, afford: p.wood >= 1 && p.berries >= 1 && p.torchTime <= 0 },
-      { key: '6', r: RECIPES.trap, afford: p.wood >= 2 && p.stone >= 1 && p.berries >= 1 },
+    paintRecipeChips(g, state, rowX, rowY - 30);
+  }
+
+  function paintRecipeChips(g, state, startX, chipY) {
+    const p = state.player;
+    // Craft recipes above the satchel: each chip lights up when its cost is
+    // in the satchel, so the next build is always visible.
+    const chips = [
+      { key: '1', r: RECIPES.campfire, ok: p.wood >= 5 && p.stone >= 3 },
+      { key: '2', r: RECIPES.fence, ok: p.wood >= 3 },
+      { key: '3', r: RECIPES.spear, ok: p.wood >= 2 && p.stone >= 1 && !p.hasSpear },
+      { key: '5', r: RECIPES.torch, ok: p.wood >= 1 && p.berries >= 1 && p.torchTime <= 0 },
+      { key: '6', r: RECIPES.trap, ok: p.wood >= 2 && p.stone >= 1 && p.berries >= 1 },
     ];
-    let rx = (w - total) / 2;
-    const ry = y - 30;
-    t.textAlign = 'left';
-    for (const rec of recipes) {
-      const cost = `${rec.r.wood || 0}W ${rec.r.stone || 0}S${rec.r.berries ? ` ${rec.r.berries}B` : ''}`;
-      const label = `[${rec.key}] ${rec.r.label} ${cost}`;
-      t.font = `bold 12px ${FONT}`;
-      const tw = t.measureText(label).width + 18;
-      t.fillStyle = rec.afford ? 'rgba(255, 215, 94, 0.28)' : PALETTE.hudPanel;
-      roundRectPath(t, rx, ry, tw, 24, 8);
-      t.fill();
-      t.strokeStyle = rec.afford ? 'rgba(255, 215, 94, 0.8)' : 'rgba(255,255,255,0.18)';
-      roundRectPath(t, rx, ry, tw, 24, 8);
-      t.stroke();
-      t.fillStyle = rec.afford ? '#ffe9a8' : PALETTE.textDim;
-      t.fillText(label, rx + 9, ry + 12);
-      rx += tw + 8;
+    let cx = startX;
+    g.textAlign = 'left';
+    g.textBaseline = 'alphabetic';
+    for (const chip of chips) {
+      const cost = (chip.r.wood || 0) + 'W ' + (chip.r.stone || 0) + 'S' + (chip.r.berries ? ' ' + chip.r.berries + 'B' : '');
+      const label = '[' + chip.key + '] ' + chip.r.label + ' ' + cost;
+      g.font = `bold 12px ${FONT}`;
+      const tw = g.measureText(label).width + 18;
+      g.fillStyle = chip.ok ? 'rgba(255, 215, 94, 0.28)' : PALETTE.hudPanel;
+      roundRectPath(g, cx, chipY, tw, 24, 8);
+      g.fill();
+      g.strokeStyle = chip.ok ? 'rgba(255, 215, 94, 0.8)' : 'rgba(255, 255, 255, 0.18)';
+      roundRectPath(g, cx, chipY, tw, 24, 8);
+      g.stroke();
+      g.fillStyle = chip.ok ? '#ffe9a8' : PALETTE.textDim;
+      g.fillText(label, cx + 9, chipY + 12);
+      cx += tw + 8;
     }
   }
 
@@ -823,51 +840,80 @@ export function createRenderer(canvas) {
   }
 
   // --- the HUD, in the same hand-painted style as the world ------------------
-  function drawHudLayer(state, screen, time) {
+  function paintOmenCard(g, state) {
+    const omens = state.omens;
+    if (!omens) return;
+    const def = omenDef(state);
+    const prog = omenProgress(state);
+    const cardX = 266;
+    const cardY = 74;
+    const cardW = 200;
+    const cardH = 42;
+    g.fillStyle = PALETTE.hudPanel;
+    roundRectPath(g, cardX, cardY, cardW, cardH, 10);
+    g.fill();
+    g.strokeStyle = PALETTE.hudEdge;
+    g.lineWidth = 1;
+    roundRectPath(g, cardX, cardY, cardW, cardH, 10);
+    g.stroke();
+    g.textAlign = 'left';
+    g.textBaseline = 'alphabetic';
+    g.fillStyle = '#ffd75e';
+    g.font = `bold 11px ${FONT}`;
+    g.fillText(def.sign + ' ' + def.name, cardX + 10, cardY + 16);
+    g.fillStyle = omens.done ? '#b8ff5e' : PALETTE.text;
+    g.font = `11px ${FONT}`;
+    const goal = omenObjectiveText(state) + '  ' + prog.have + '/' + prog.need + (omens.done ? ' ✓' : '');
+    g.fillText(goal, cardX + 10, cardY + 32);
+  }
+
+  function paintHud(g, state, screen, time) {
     const p = state.player;
-    drawStatusBar(ctx, 16, 16, 240, 26, p.health / PLAYER.maxHealth, PALETTE.health, `${Math.ceil(p.health)}`, '♥');
-    drawStatusBar(ctx, 16, 48, 240, 26, p.hunger / PLAYER.maxHunger, PALETTE.hunger, `${Math.ceil(p.hunger)}`, '●');
+    paintMeter(g, { x: 16, y: 16, w: 240, h: 26, ratio: p.health / PLAYER.maxHealth, fill: PALETTE.health, label: String(Math.ceil(p.health)), icon: '♥' });
+    paintMeter(g, { x: 16, y: 48, w: 240, h: 26, ratio: p.hunger / PLAYER.maxHunger, fill: PALETTE.hunger, label: String(Math.ceil(p.hunger)), icon: '●' });
     // A lit torch gets its own small burning bar, so its remaining light is
     // always visible without opening anything.
     if (p.torchTime > 0) {
-      drawStatusBar(ctx, 16, 80, 240, 18, p.torchTime / TORCH.burnSeconds, PALETTE.torchBar, `${Math.ceil(p.torchTime)}s`, '🔥');
+      paintMeter(g, { x: 16, y: 80, w: 240, h: 18, ratio: p.torchTime / TORCH.burnSeconds, fill: PALETTE.torchBar, label: Math.ceil(p.torchTime) + 's', icon: '🔥' });
     }
-    drawDayDial(ctx, 300, 42, state.clock, state.day);
-    ctx.textAlign = 'right';
-    ctx.fillStyle = PALETTE.text;
-    ctx.font = `bold 15px ${FONT}`;
-    ctx.fillText(`SCORE ${state.score}`, view.w - 18, 28);
-    ctx.font = `13px ${FONT}`;
-    ctx.fillStyle = PALETTE.textDim;
-    ctx.fillText(`${state.kills} banished · ${state.built} built · ${state.gathered} gathered · ${state.trapped} trapped`, view.w - 18, 48);
+    paintDayDial(g, 300, 42, state.clock, state.day);
+    paintOmenCard(g, state);
+    g.textAlign = 'right';
+    g.textBaseline = 'alphabetic';
+    g.fillStyle = PALETTE.text;
+    g.font = `bold 15px ${FONT}`;
+    g.fillText('SCORE ' + state.score, view.w - 18, 28);
+    g.font = `13px ${FONT}`;
+    g.fillStyle = PALETTE.textDim;
+    g.fillText(state.kills + ' banished · ' + state.built + ' built · ' + state.gathered + ' gathered · ' + state.trapped + ' trapped', view.w - 18, 48);
     if (state.weather.raining) {
-      ctx.textAlign = 'left';
-      ctx.font = '16px sans-serif';
-      ctx.fillText('🌧', 470, 42);
+      g.textAlign = 'left';
+      g.font = '16px sans-serif';
+      g.fillText('🌧', 470, 42);
     }
-    drawInventoryBar(ctx, state, view.w, view.h);
+    paintSatchel(g, state, view.w, view.h);
     // Objective line early on, and the pause hint.
     if (state.time < 14 && screen === SCREEN_PLAY) {
-      ctx.textAlign = 'center';
-      ctx.font = `bold 16px ${FONT}`;
-      ctx.fillStyle = PALETTE.text;
-      ctx.fillText('Gather wood & stone — build a campfire before dark.  [E] gather · [Space] attack · [5] torch · [6] trap', view.w / 2, 96);
+      g.textAlign = 'center';
+      g.font = `bold 16px ${FONT}`;
+      g.fillStyle = PALETTE.text;
+      g.fillText('Gather wood & stone — build a campfire before dark.  [E] gather · [Space] attack · [5] torch · [6] trap', view.w / 2, 96);
     }
     // Toasts under the top bar.
-    ctx.textAlign = 'center';
-    ctx.font = `bold 15px ${FONT}`;
+    g.textAlign = 'center';
+    g.font = `bold 15px ${FONT}`;
     let ty = 122;
-    for (const t of state.toasts) {
-      ctx.globalAlpha = Math.min(1, t.life);
-      ctx.fillStyle = '#ffe9a8';
-      ctx.fillText(t.text, view.w / 2, ty);
+    for (const toast of state.toasts) {
+      g.globalAlpha = Math.min(1, toast.life);
+      g.fillStyle = '#ffe9a8';
+      g.fillText(toast.text, view.w / 2, ty);
       ty += 24;
     }
-    ctx.globalAlpha = 1;
-    ctx.textAlign = 'left';
-    ctx.font = `12px ${FONT}`;
-    ctx.fillStyle = 'rgba(255,243,214,0.55)';
-    ctx.fillText('WASD move · E gather · Space attack · 1 campfire · 2 fence · 3 spear · 5 torch · 6 trap · 4 eat · P pause · M mute', 16, view.h - 16);
+    g.globalAlpha = 1;
+    g.textAlign = 'left';
+    g.font = `12px ${FONT}`;
+    g.fillStyle = 'rgba(255, 243, 214, 0.55)';
+    g.fillText('WASD move · E gather · Space attack · 1 campfire · 2 fence · 3 spear · 5 torch · 6 trap · 4 eat · P pause · M mute', 16, view.h - 16);
   }
 
   // --- the screens over the game ---------------------------------------------
@@ -965,7 +1011,7 @@ export function createRenderer(canvas) {
     if (screen === SCREEN_PLAY) drawThreatMarkers(state, ox, oy);
     drawVignette(ctx, view.w, view.h);
 
-    if (screen !== SCREEN_TITLE) drawHudLayer(state, screen, time);
+    if (screen !== SCREEN_TITLE) paintHud(ctx, state, screen, time);
     drawScreenOverlay(state, screen, time, best);
   }
 

@@ -14,6 +14,7 @@
 
 import { WORLD, DAY, PLAYER, GATHER, RECIPES, FIRE, TORCH, TRAP, CREATURE, WEATHER, SCORE, FEEL } from './config.js';
 import { createRandom } from './random.js';
+import { checkOmenObjective, createOmens, omenCreaturePace, omenFireDrain, omenGatherPace, omenHerbBonus, omenYieldBonus, rollDawnOmen } from './omens.js';
 
 export const EVENT = {
   HURT: 1,
@@ -121,6 +122,7 @@ export function createWorld(rng, seed) {
     score: 0,
     shake: 0,
     nightWaveSpawned: false,
+    omens: createOmens(seed),
     gameOver: false,
     overReason: '',
   };
@@ -222,12 +224,13 @@ function findNearestHerb(state, maxDist) {
 
 function gatherHerb(state, herb, sound) {
   const p = state.player;
+  const bonus = omenHerbBonus(state);
   herb.hits -= 1;
-  p.herbs += 1;
+  p.herbs += 1 + bonus;
   state.gathered += 1;
   state.score += SCORE.perHerb;
   spawnParticleBurst(state, herb.x, herb.y - 12, '#ffd75e', 6, 80, 40);
-  spawnFloater(state, herb.x, herb.y - 36, '+1 SUNPETAL', '#ffe9a8');
+  spawnFloater(state, herb.x, herb.y - 36, `+${1 + bonus} SUNPETAL`, '#ffe9a8');
   if (sound) sound.herbPick();
 }
 
@@ -253,7 +256,8 @@ function attemptGather(state, sound) {
   const dRes = res ? distanceBetween(p.x, p.y, res.x, res.y) : Infinity;
   const dHerb = herb ? distanceBetween(p.x, p.y, herb.x, herb.y) : Infinity;
   if (!res && !herb) return 0;
-  p.gatherTimer = PLAYER.gatherCooldown * slowdown;
+  p.gatherTimer = PLAYER.gatherCooldown * slowdown * omenGatherPace(state);
+  const yieldBonus = omenYieldBonus(state);
   if (herb && dHerb <= dRes) {
     p.facing = Math.atan2(herb.y - p.y, herb.x - p.x);
     gatherHerb(state, herb, sound);
@@ -262,26 +266,26 @@ function attemptGather(state, sound) {
   p.facing = Math.atan2(res.y - p.y, res.x - p.x);
   res.hits -= 1;
   if (res.kind === 'tree') {
-    p.wood += 1;
+    p.wood += 1 + yieldBonus;
     state.gathered += 1;
     spawnParticleBurst(state, res.x, res.y - 20, '#8a6a3b', 6, 90, 40);
-    spawnFloater(state, res.x, res.y - 44, '+1 WOOD', '#e8c07a');
+    spawnFloater(state, res.x, res.y - 44, `+${1 + yieldBonus} WOOD`, '#e8c07a');
     if (sound) sound.chop();
     if (res.hits <= 0) {
       state.stumps.push({ x: res.x, y: res.y });
       spawnParticleBurst(state, res.x, res.y - 10, '#7a5230', 12, 120, 60);
     }
   } else if (res.kind === 'rock') {
-    p.stone += 1;
+    p.stone += 1 + yieldBonus;
     state.gathered += 1;
     spawnParticleBurst(state, res.x, res.y - 12, '#b9b9c0', 6, 100, 50);
-    spawnFloater(state, res.x, res.y - 36, '+1 STONE', '#d5d5dd');
+    spawnFloater(state, res.x, res.y - 36, `+${1 + yieldBonus} STONE`, '#d5d5dd');
     if (sound) sound.mine();
   } else {
-    p.berries += 1;
+    p.berries += 1 + yieldBonus;
     state.gathered += 1;
     spawnParticleBurst(state, res.x, res.y - 14, '#d93a4e', 5, 70, 30);
-    spawnFloater(state, res.x, res.y - 36, '+1 BERRY', '#ff8ba0');
+    spawnFloater(state, res.x, res.y - 36, `+${1 + yieldBonus} BERRY`, '#ff8ba0');
     if (sound) sound.pick();
     if (res.hits <= 0) res.regrow = GATHER.bushRegrow;
   }
@@ -489,7 +493,7 @@ function stepCreatures(state, dt, sound) {
     // Wisps keep out of a burning fire's ring; brutes push through, slower.
     let targetX = p.x;
     let targetY = p.y;
-    let speed = c.speed;
+    let speed = c.speed * omenCreaturePace(state);
     if (fire && c.kind === 'wisp') {
       const dFire = distanceBetween(c.x, c.y, fire.x, fire.y);
       if (dFire < FIRE.wispKeepOut) {
@@ -599,6 +603,8 @@ export function stepWorld(state, dt, ctrl, sound) {
     events |= EVENT.DAY;
     events |= checkTrapsAtDawn(state, sound);
     showToast(state, `Day ${state.day} — the island wakes`);
+    const omenLine = rollDawnOmen(state);
+    if (omenLine) showToast(state, omenLine);
     if (sound) sound.daybreak();
     // Roll today's rain once, at dawn.
     if (state.rng.chance(WEATHER.rainChance)) {
@@ -684,7 +690,7 @@ export function stepWorld(state, dt, ctrl, sound) {
     const s = state.structures[i];
     if (s.kind === 'fire') {
       // Rain makes a fire burn through its fuel faster.
-      s.fuel -= dt * (state.weather.raining ? FIRE.rainFuelDrain : 1);
+      s.fuel -= dt * (state.weather.raining ? FIRE.rainFuelDrain : 1) * omenFireDrain(state);
       if (s.fuel <= 0) {
         state.structures.splice(i, 1);
         showToast(state, 'The campfire burned out…');
@@ -721,6 +727,13 @@ export function stepWorld(state, dt, ctrl, sound) {
     if (state.toasts[i].life <= 0) state.toasts.splice(i, 1);
   }
   if (state.shake > 0) state.shake = Math.max(0, state.shake - FEEL.shakeDecay * dt);
+
+  const omenNews = checkOmenObjective(state);
+  if (omenNews) {
+    showToast(state, omenNews);
+    spawnFloater(state, p.x, p.y - 40, 'OMEN FULFILLED  +25', '#ffd75e');
+    if (sound) sound.craft();
+  }
 
   if (p.health <= 0) {
     p.health = 0;
